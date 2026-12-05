@@ -5297,7 +5297,7 @@ dependencies = [
 
 [[package]]
 name = "qust-app"
-version = "1.2.4"
+version = "1.2.5"
 dependencies = [
  "embed-resource",
  "futures",
@@ -5486,6 +5486,9 @@ dependencies = [
 name = "qust-vst"
 version = "0.1.0"
 dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "qust-audio",
  "qust-player",
  "serde_json",

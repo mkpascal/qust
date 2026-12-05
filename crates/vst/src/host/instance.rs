@@ -18,7 +18,7 @@ use vst3::{ComPtr, ComWrapper};
 
 pub const NO_AUDIO_IN: &str = "This plugin doesn't take audio in, so it can't process what Qust plays.";
 pub const NO_FLOAT: &str = "This plugin can't process 32-bit audio.";
-pub const NOT_STARTED: &str = "The plugin couldn't start.";
+use super::module::NOT_STARTED;
 
 // Changes waiting for each direction: a few blocks' worth of a knob being dragged.
 const RING: usize = 1024;

@@ -1,21 +1,21 @@
-// A plugin's binary, loaded: its factory and the effect class Qust uses from it.
+// A plugin's binary, loaded: its factory and the effect class Qust uses from it. Loading is the
+// platform's (`LoadLibraryExW` on Windows, `CFBundle` on macOS); the rest is VST3's.
 //
 // Binaries stay loaded until Qust exits once loaded (as most hosts do): unloading code whose
 // threads or callbacks may still be around is how hosts crash, and a binary costs little next
 // to its instances, which do go with the engine.
 
 use super::objects::{text, HostApp};
+use super::platform;
+use crate::bundle::Located;
 use std::ffi::c_void;
-use std::path::Path;
 use vst3::Steinberg::Vst::IHostApplication;
 use vst3::Steinberg::*;
 use vst3::{ComPtr, ComWrapper, Interface};
-use windows::core::{PCSTR, PCWSTR};
-use windows::Win32::Foundation::HMODULE;
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
 
 pub const NO_EFFECT: &str = "This plugin has no audio effect in it.";
 pub const INSTRUMENT: &str = "This is an instrument, not an effect: it makes sound instead of processing it.";
+pub const NOT_STARTED: &str = "The plugin couldn't start.";
 
 // "Audio Module Class": kVstAudioEffectClass, the processors (effects and instruments alike).
 const AUDIO_CLASS: &str = "Audio Module Class";
@@ -28,32 +28,16 @@ pub struct ClassInfo {
 }
 
 pub struct Module {
-    _library: HMODULE,
+    _library: platform::Library,
     pub factory: ComPtr<IPluginFactory>,
     pub class: ClassInfo,
 }
 
-type InitDll = unsafe extern "system" fn() -> bool;
-type GetPluginFactory = unsafe extern "system" fn() -> *mut IPluginFactory;
-
 impl Module {
-    pub fn load(binary: &Path, host: &ComWrapper<HostApp>) -> Result<Module, String> {
-        crate::bundle::check_binary(binary)?;
-        let path: Vec<u16> = binary.as_os_str().encode_wide_terminated();
+    pub fn load(located: &Located, host: &ComWrapper<HostApp>) -> Result<Module, String> {
+        let (library, factory) = platform::Library::load(located)?;
         unsafe {
-            // Altered search path: the DLLs it depends on are found next to it.
-            let library = LoadLibraryExW(PCWSTR(path.as_ptr()), None, LOAD_WITH_ALTERED_SEARCH_PATH).map_err(|error| format!("Couldn't load the plugin: {}", error.message().trim_end_matches(['\r', '\n', '.'])))?;
-            if let Some(init) = GetProcAddress(library, PCSTR(c"InitDll".as_ptr() as *const u8)) {
-                let init: InitDll = std::mem::transmute(init);
-                if !init() {
-                    return Err("The plugin couldn't start.".into());
-                }
-            }
-            let Some(get_factory) = GetProcAddress(library, PCSTR(c"GetPluginFactory".as_ptr() as *const u8)) else {
-                return Err(crate::bundle::NOT_VST3.into());
-            };
-            let get_factory: GetPluginFactory = std::mem::transmute(get_factory);
-            let factory = ComPtr::from_raw(get_factory()).ok_or("The plugin couldn't start.")?;
+            let factory = ComPtr::from_raw(factory).ok_or(NOT_STARTED)?;
             if let Some(factory3) = factory.cast::<IPluginFactory3>() {
                 if let Some(context) = host.as_com_ref::<IHostApplication>() {
                     factory3.setHostContext(context.as_ptr() as *mut FUnknown);
@@ -111,15 +95,4 @@ unsafe fn effect_class(factory: &ComPtr<IPluginFactory>) -> Result<ClassInfo, St
         return Ok(class.clone());
     }
     Err(if candidates.is_empty() { NO_EFFECT.into() } else { INSTRUMENT.into() })
-}
-
-trait EncodeWide {
-    fn encode_wide_terminated(&self) -> Vec<u16>;
-}
-
-impl EncodeWide for std::ffi::OsStr {
-    fn encode_wide_terminated(&self) -> Vec<u16> {
-        use std::os::windows::ffi::OsStrExt;
-        self.encode_wide().chain(Some(0)).collect()
-    }
 }

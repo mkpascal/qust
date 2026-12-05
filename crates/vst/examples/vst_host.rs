@@ -39,7 +39,36 @@ fn tone(path: &std::path::Path, seconds: u32) {
     std::fs::write(path, data).unwrap();
 }
 
+// Waits, running the main thread's event loop on macOS (the plugin host's work and the plugins'
+// windows are there), sleeping elsewhere.
+#[cfg(target_os = "macos")]
+fn wait(duration: Duration) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventMask};
+    use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().expect("the main thread"));
+    let until = Instant::now() + duration;
+    while Instant::now() < until {
+        let date = NSDate::dateWithTimeIntervalSinceNow(until.saturating_duration_since(Instant::now()).as_secs_f64());
+        if let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(NSEventMask::Any, Some(&date), unsafe { NSDefaultRunLoopMode }, true) {
+            app.sendEvent(&event);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn wait(duration: Duration) {
+    std::thread::sleep(duration);
+}
+
 fn main() {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+        let app = NSApplication::sharedApplication(objc2::MainThreadMarker::new().expect("the main thread"));
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+        app.finishLaunching();
+    }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--installed") {
         for path in qust_vst::installed() {
@@ -81,7 +110,7 @@ fn main() {
     engine.load("a", Source::File(wav), None);
     engine.set_level("a", 1.0);
     if edit {
-        std::thread::sleep(Duration::from_millis(1500));
+        wait(Duration::from_millis(1500));
         if let Some(row) = last.lock().unwrap().plugins.first() {
             plugins.open_editor(row.id, None);
         }
@@ -89,7 +118,7 @@ fn main() {
     let tap = engine.tap();
     let until = Instant::now() + Duration::from_secs(seconds);
     while Instant::now() < until || (edit && last.lock().unwrap().plugins.iter().any(|row| row.editor_open)) {
-        std::thread::sleep(Duration::from_millis(500));
+        wait(Duration::from_millis(500));
         let (mut left, mut right) = (vec![0.0; 4800], vec![0.0; 4800]);
         if tap.read(0.0, &mut left, &mut right).is_some() {
             let rms = (left.iter().chain(&right).map(|s| s * s).sum::<f32>() / 9600.0).sqrt();
@@ -97,7 +126,7 @@ fn main() {
         }
     }
     drop(engine);
-    std::thread::sleep(Duration::from_millis(300));
+    wait(Duration::from_millis(300));
     plugins.shutdown();
     println!("saved list: {}", store.get("audio-plugins").map(|v| v.to_string()).unwrap_or_default());
     let states: Vec<_> = std::fs::read_dir(dir.join("audio-plugins")).map(|d| d.flatten().map(|e| (e.file_name(), e.metadata().map(|m| m.len()).unwrap_or(0))).collect()).unwrap_or_default();

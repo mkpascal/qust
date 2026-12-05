@@ -261,8 +261,20 @@ impl PanelServices for AppServices {
                 }
             });
         }
+        // macOS: the open panel (GPUI's NSOpenPanel), which takes a bundle whether it shows it as
+        // a file (a package) or as a folder.
         #[cfg(not(windows))]
-        let _ = (window, plugins);
+        {
+            let _ = window;
+            let prompt = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: true, multiple: true, prompt: Some("Add".into()) });
+            cx.spawn(async move |_| {
+                let paths = prompt.await.ok().and_then(Result::ok).flatten().unwrap_or_default();
+                if !paths.is_empty() {
+                    plugins.add(paths);
+                }
+            })
+            .detach();
+        }
     }
 
     fn add_plugins(&self, paths: Vec<PathBuf>, cx: &mut App) {

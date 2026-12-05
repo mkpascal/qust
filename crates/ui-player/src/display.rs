@@ -66,11 +66,14 @@ impl DisplayView {
 }
 
 /// "<b>value</b> unit": the number semibold in `--text`, the unit in the line's color.
+// It gives way (cut with an ellipsis) only when the row is too narrow for the specs and the
+// badges: never with Segoe UI (the row has half a pixel to spare), but the system font on macOS
+// is wider, and the badges must stay inside the display.
 fn spec(value: String, unit: &str, cx: &App) -> impl IntoElement {
     let theme = theme(cx);
     let text = format!("{value} {unit}");
     let bold = HighlightStyle { color: Some(theme.text.into()), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
-    line(text).tabular_nums().highlight(0..value.len(), bold)
+    line(text).tabular_nums().highlight(0..value.len(), bold).ellipsis()
 }
 
 impl Render for DisplayView {
@@ -150,7 +153,7 @@ impl Render for DisplayView {
                     .whitespace_nowrap()
                     .child(spec(kbps, "kbps", cx))
                     .child(spec(khz, "kHz", cx))
-                    .child(div().flex().gap(px(3.0)).ml_auto().child(channel_badge("Mono", channels == 1.0, &theme)).child(channel_badge("Stereo", channels >= 2.0, &theme))),
+                    .child(div().flex().flex_none().gap(px(3.0)).ml_auto().child(channel_badge("Mono", channels == 1.0, &theme)).child(channel_badge("Stereo", channels >= 2.0, &theme))),
             );
 
         surface(Frame::island(&theme)).size_full().flex().items_center().gap(px(14.0)).p(px(10.0)).child(screen).child(now_playing)

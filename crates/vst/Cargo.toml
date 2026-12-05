@@ -11,10 +11,18 @@ qust-audio = { path = "../audio" }
 qust-player = { path = "../player" }
 serde_json = "1"
 
-[target."cfg(windows)".dependencies]
+[target."cfg(any(windows, target_os = \"macos\"))".dependencies]
 # Bindings generated from the VST 3 SDK headers (MIT OR Apache-2.0), and COM helpers.
 vst3 = "0.3.0"
-windows = { version = "0.62", features = [
+
+[target."cfg(target_os = \"macos\")".dependencies]
+# The plugins' windows (NSWindow, its delegate), as GPUI's own AppKit bindings.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry", "NSNotification", "NSObject", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSGraphics", "NSResponder", "NSScreen", "NSView", "NSWindow"] }
+
+[target."cfg(windows)".dependencies]
+windows ={ version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
@@ -27,3 +35,8 @@ windows = { version = "0.62", features = [
 
 [dev-dependencies]
 symphonia = "0.6.1"
+
+# The example's event loop on macOS.
+[target."cfg(target_os = \"macos\")".dev-dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDate", "NSRunLoop", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication"] }

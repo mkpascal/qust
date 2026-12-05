@@ -15,11 +15,16 @@
 //! marked in the store meanwhile: if Qust closed then, the next launch turns that plugin off and
 //! says why.
 //!
-//! VST3 hosting is Windows only: elsewhere [`AVAILABLE`] is false and the list is only shown.
+//! Plugins run on Windows (64-bit Windows VST3s) and macOS (Mac VST3s, for the Mac's processor or
+//! universal); elsewhere [`AVAILABLE`] is false and the list is only shown.
 
 pub mod bundle;
 mod ring;
 pub mod saved;
+#[cfg(any(windows, target_os = "macos"))]
+mod host;
+#[cfg(target_os = "macos")]
+mod mac;
 #[cfg(windows)]
 mod win;
 
@@ -29,7 +34,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Whether plugins can run here.
-pub const AVAILABLE: bool = cfg!(windows);
+pub const AVAILABLE: bool = cfg!(any(windows, target_os = "macos"));
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginState {
@@ -65,17 +70,17 @@ pub struct Snapshot {
 }
 
 pub struct Plugins {
-    #[cfg(windows)]
-    handle: Option<win::Handle>,
+    #[cfg(any(windows, target_os = "macos"))]
+    handle: Option<host::Handle>,
 }
 
 impl Plugins {
     pub fn start(store: Store, slot: Arc<EffectSlot>, on_change: impl Fn(Snapshot) + Send + 'static) -> Plugins {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
-            Plugins { handle: win::Handle::start(store, slot, Box::new(on_change)) }
+            Plugins { handle: host::Handle::start(store, slot, Box::new(on_change)) }
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = slot;
             let plugins = saved::load(&store)
@@ -88,8 +93,8 @@ impl Plugins {
         }
     }
 
-    #[cfg(windows)]
-    fn send(&self, command: win::Command) {
+    #[cfg(any(windows, target_os = "macos"))]
+    fn send(&self, command: host::Command) {
         if let Some(handle) = &self.handle {
             handle.send(command);
         }
@@ -98,57 +103,57 @@ impl Plugins {
     /// Adds plugins at the end of the list, on (picked `.vst3` bundles, files, or the binaries in
     /// bundles). The ones that can't be used aren't added: the snapshot's notice says why.
     pub fn add(&self, paths: Vec<PathBuf>) {
-        #[cfg(windows)]
-        self.send(win::Command::Add(paths));
-        #[cfg(not(windows))]
+        #[cfg(any(windows, target_os = "macos"))]
+        self.send(host::Command::Add(paths));
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = paths;
     }
 
     /// Removes a plugin, and forgets its settings.
     pub fn remove(&self, id: u64) {
-        #[cfg(windows)]
-        self.send(win::Command::Remove(id));
-        #[cfg(not(windows))]
+        #[cfg(any(windows, target_os = "macos"))]
+        self.send(host::Command::Remove(id));
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = id;
     }
 
     /// Moves a plugin to `index` in the processing order.
     pub fn move_to(&self, id: u64, index: usize) {
-        #[cfg(windows)]
-        self.send(win::Command::Move(id, index));
-        #[cfg(not(windows))]
+        #[cfg(any(windows, target_os = "macos"))]
+        self.send(host::Command::Move(id, index));
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = (id, index);
     }
 
     /// Turns a plugin on (it starts, and processes) or off (it stays out of the chain; its window
     /// and settings stay).
     pub fn set_enabled(&self, id: u64, enabled: bool) {
-        #[cfg(windows)]
-        self.send(win::Command::Enable(id, enabled));
-        #[cfg(not(windows))]
+        #[cfg(any(windows, target_os = "macos"))]
+        self.send(host::Command::Enable(id, enabled));
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = (id, enabled);
     }
 
-    /// Opens the plugin's own window, centered over `near` (a window handle), or brings it to
-    /// the front.
+    /// Opens the plugin's own window, centered over `near` (a window handle: an HWND, or an
+    /// NSView on macOS), or brings it to the front.
     pub fn open_editor(&self, id: u64, near: Option<isize>) {
-        #[cfg(windows)]
-        self.send(win::Command::Edit(id, near));
-        #[cfg(not(windows))]
+        #[cfg(any(windows, target_os = "macos"))]
+        self.send(host::Command::Edit(id, near));
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = (id, near);
     }
 
     /// The plugins' windows' title bars follow the app's theme.
     pub fn set_dark(&self, dark: bool) {
-        #[cfg(windows)]
-        self.send(win::Command::Dark(dark));
-        #[cfg(not(windows))]
+        #[cfg(any(windows, target_os = "macos"))]
+        self.send(host::Command::Dark(dark));
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = dark;
     }
 
     /// Saves every plugin's settings and lets go of them (quitting). Waits up to 5 s.
     pub fn shutdown(&self) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(handle) = &self.handle {
             handle.shutdown();
         }

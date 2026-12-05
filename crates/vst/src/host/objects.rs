@@ -322,10 +322,12 @@ impl IBStreamTrait for Stream {
     unsafe fn seek(&self, offset: int64, mode: int32, result: *mut int64) -> tresult {
         let mut data = lock(&self.data);
         let (bytes, position) = &mut *data;
+        // The modes are an enum type, signed on Windows and unsigned on macOS.
+        use IBStream_::IStreamSeekMode_::{kIBSeekCur, kIBSeekEnd, kIBSeekSet};
         let base = match mode {
-            IBStream_::IStreamSeekMode_::kIBSeekSet => 0,
-            IBStream_::IStreamSeekMode_::kIBSeekCur => *position as i64,
-            IBStream_::IStreamSeekMode_::kIBSeekEnd => bytes.len() as i64,
+            _ if mode == kIBSeekSet as int32 => 0,
+            _ if mode == kIBSeekCur as int32 => *position as i64,
+            _ if mode == kIBSeekEnd as int32 => bytes.len() as i64,
             _ => return kInvalidArgument,
         };
         let Some(target) = base.checked_add(offset).filter(|target| *target >= 0) else { return kInvalidArgument };
@@ -550,7 +552,8 @@ impl IParameterChangesTrait for Changes {
 /* An editor window's frame: the plugin asks for a new size */
 
 pub struct Frame {
-    pub hwnd: AtomicIsize,
+    /// The window (an HWND, or an NSWindow), 0 once closed.
+    pub window: AtomicIsize,
     /// Set while the window follows the plugin's size, so that resize isn't echoed back.
     pub resizing: AtomicBool,
 }
@@ -562,13 +565,13 @@ impl Class for Frame {
 impl IPlugFrameTrait for Frame {
     unsafe fn resizeView(&self, view: *mut IPlugView, size: *mut ViewRect) -> tresult {
         let (Some(view), false) = (ComRef::from_raw(view), size.is_null()) else { return kInvalidArgument };
-        let hwnd = self.hwnd.load(Ordering::Acquire);
-        if hwnd == 0 {
+        let window = self.window.load(Ordering::Acquire);
+        if window == 0 {
             return kResultFalse;
         }
         let rect = *size;
         self.resizing.store(true, Ordering::Release);
-        super::editor::set_client_size(hwnd, rect.right - rect.left, rect.bottom - rect.top);
+        super::platform::editor::set_content_size(window, rect.right - rect.left, rect.bottom - rect.top);
         self.resizing.store(false, Ordering::Release);
         let mut rect = rect;
         view.onSize(&mut rect);

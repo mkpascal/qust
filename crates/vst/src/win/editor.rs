@@ -4,10 +4,10 @@
 // the plugin follows the window when it can be resized. The view is told the monitor's scale.
 //
 // The window procedure only touches the editors (never the host's state), so it may run inside
-// any call into a plugin. Closing it tells the host afterwards (WM_EDITOR_CLOSED), which saves
+// any call into a plugin. Closing it tells the host afterwards (a message to its window), which saves
 // the plugin's settings.
 
-use super::objects::Frame;
+use crate::host::objects::Frame;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
@@ -24,8 +24,6 @@ use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub const NO_WINDOW: &str = "This plugin has no window of its own.";
-/// To the host's window, when an editor closed: wParam is the plugin's id.
-pub const WM_EDITOR_CLOSED: u32 = WM_APP + 2;
 
 const CLASS: &str = "QustPluginWindow";
 
@@ -36,7 +34,6 @@ pub struct Editor {
     frame: ComWrapper<Frame>,
     scale: Option<ComPtr<IPlugViewContentScaleSupport>>,
     resizable: bool,
-    notify: isize,
 }
 
 thread_local! {
@@ -95,7 +92,7 @@ fn register() {
 }
 
 /// The client area to `width` × `height` physical pixels, keeping the window where it is.
-pub fn set_client_size(window: isize, width: i32, height: i32) {
+pub fn set_content_size(window: isize, width: i32, height: i32) {
     unsafe {
         let handle = hwnd(window);
         let style = WINDOW_STYLE(GetWindowLongW(handle, GWL_STYLE) as u32);
@@ -139,7 +136,7 @@ fn front(window: isize) {
 }
 
 /// Opens the plugin's window (or brings it to the front).
-pub fn open(plugin: u64, title: &str, controller: &ComPtr<IEditController>, near: Option<isize>, dark: bool, notify: isize) -> Result<(), String> {
+pub fn open(plugin: u64, title: &str, controller: &ComPtr<IEditController>, near: Option<isize>, dark: bool) -> Result<(), String> {
     if let Some(editor) = by_plugin(plugin) {
         front(editor.hwnd);
         return Ok(());
@@ -165,7 +162,7 @@ pub fn open(plugin: u64, title: &str, controller: &ComPtr<IEditController>, near
             .map_err(|_| NO_WINDOW.to_string())?;
         let window = window.0 as isize;
         set_dark_title(window, dark);
-        let frame = ComWrapper::new(Frame { hwnd: window.into(), resizing: false.into() });
+        let frame = ComWrapper::new(Frame { window: window.into(), resizing: false.into() });
         if let Some(frame) = frame.as_com_ref::<IPlugFrame>() {
             view.setFrame(frame.as_ptr());
         }
@@ -173,13 +170,13 @@ pub fn open(plugin: u64, title: &str, controller: &ComPtr<IEditController>, near
         if let Some(scale) = &scale {
             scale.setContentScaleFactor(scale_of(window));
         }
-        let editor = Rc::new(Editor { plugin, hwnd: window, view: Clone::clone(&view), frame, scale, resizable, notify });
+        let editor = Rc::new(Editor { plugin, hwnd: window, view: Clone::clone(&view), frame, scale, resizable });
         EDITORS.with(|editors| editors.borrow_mut().push(editor.clone()));
         let follow = |editor: &Editor| {
             let mut rect: ViewRect = std::mem::zeroed();
             if editor.view.getSize(&mut rect) == kResultOk {
                 editor.frame.resizing.store(true, Ordering::Release);
-                set_client_size(window, rect.right - rect.left, rect.bottom - rect.top);
+                set_content_size(window, rect.right - rect.left, rect.bottom - rect.top);
                 editor.frame.resizing.store(false, Ordering::Release);
             }
         };
@@ -229,10 +226,10 @@ unsafe fn close_window(window: isize) {
     if let Some(editor) = editor {
         editor.view.removed();
         editor.view.setFrame(std::ptr::null_mut());
-        editor.frame.hwnd.store(0, Ordering::Release);
-        let (plugin, notify) = (editor.plugin, editor.notify);
+        editor.frame.window.store(0, Ordering::Release);
+        let plugin = editor.plugin;
         drop(editor);
-        let _ = PostMessageW(Some(hwnd(notify)), WM_EDITOR_CLOSED, WPARAM(plugin as usize), LPARAM(0));
+        super::post_editor_closed(plugin);
     }
     let _ = DestroyWindow(hwnd(window));
 }
@@ -283,7 +280,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
                 let mut rect: ViewRect = std::mem::zeroed();
                 if editor.view.getSize(&mut rect) == kResultOk {
                     editor.frame.resizing.store(true, Ordering::Release);
-                    set_client_size(raw, rect.right - rect.left, rect.bottom - rect.top);
+                    set_content_size(raw, rect.right - rect.left, rect.bottom - rect.top);
                     editor.frame.resizing.store(false, Ordering::Release);
                     editor.view.onSize(&mut rect);
                 }

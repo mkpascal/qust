@@ -67,7 +67,7 @@ pub const PLUGINS_HINT: &str = "VST3 effects that shape the sound, like an equal
 /// page, which didn't have it: the card (56, its hint on one line) and its 3 px margin.
 pub const PLUGINS_CARD_SHIFT: f32 = 59.0;
 pub const PLUGINS_ALL_OFF: &str = "All turned off";
-pub const PLUGINS_UNAVAILABLE: &str = "Works in Qust for Windows.";
+pub const PLUGINS_UNAVAILABLE: &str = "Works in Qust for Windows and macOS.";
 /// What audio processing is, at the top of the page.
 pub const PLUGINS_INTRO: &str = "Effects that change how everything sounds, like an equalizer or a compressor. Qust accepts 64-bit VST3 plugins and runs them from top to bottom.";
 pub const ADD_PLUGIN_TITLE: &str = "Add a plugin";
